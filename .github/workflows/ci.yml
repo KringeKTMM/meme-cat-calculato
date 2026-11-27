@@ -15,10 +15,21 @@ jobs:
       - name: Download Python (NuGet package)
         shell: powershell
         run: |
+          # Скачиваем Python 3.12 в виде ZIP-архива (уже с pip внутри)
           Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/python/3.12.2" -OutFile "python.zip"
+          
+          # Переименовываем, чтобы Expand-Archive не ругался
           Rename-Item -Path "python.zip" -NewName "python_nuget.zip"
+          
+          # Распаковываем
           Expand-Archive -Path "python_nuget.zip" -DestinationPath "python_portable" -Force
+          
+          # Внутри архива папка tools, переносим её содержимое на уровень выше для удобства
           Move-Item -Path "python_portable\tools\*" -Destination "python_portable" -Force
+          
+          # Проверяем
+          .\python_portable\python.exe --version
+          .\python_portable\python.exe -m pip --version
 
       - name: Install dependencies
         shell: cmd
@@ -26,38 +37,40 @@ jobs:
           python_portable\python.exe -m pip install -r requirements.txt
           python_portable\python.exe -m pip install pytest-json-report
 
-      - name: Run tests
+      - name: Run tests and save report
         shell: cmd
-        # Мы используем json-report, чтобы получить точное число пройденных/упавших тестов
+        # Добавляем генерацию JSON-отчета для парсинга бейджа
         run: |
           python_portable\python.exe -m pytest tests -v --json-report --json-report-file=report.json
-        continue-on-error: true # Разрешаем пайплайну идти дальше, даже если тесты упали
+        continue-on-error: true # Позволяем пайплайну продолжиться, даже если тесты упадут
 
       - name: Parse test results and generate badge
-        shell: cmd
+        shell: powershell
         run: |
-          python -c "
+          # Скрипт на Python для чтения JSON и создания ссылки на бейдж
+          $pythonCode = @"
           import json
-          import os
           
           try:
-              with open('report.json', 'r') as f:
+              with open('report.json', 'r', encoding='utf-8') as f:
                   data = json.load(f)
               passed = data['summary'].get('passed', 0)
               failed = data['summary'].get('failed', 0)
-          except:
+          except Exception:
               passed = 0
               failed = 0
               
-          # Формируем цвета и текст
           color = 'green' if failed == 0 else 'red'
-          message = f'{passed} passed, {failed} failed'.replace(' ', '_')
-          print(f'https://img.shields.io/badge/tests-{message}-{color}')
+          message = f'{passed}_passed_{failed}_failed'
+          url = f'https://img.shields.io/badge/tests-{message}-{color}'
           
-          # Сохраняем в файл для следующего шага
-          with open('badge_url.txt', 'w') as f:
-              f.write(f'https://img.shields.io/badge/tests-{message}-{color}')
-          "
+          with open('badge_url.txt', 'w', encoding='utf-8') as f:
+              f.write(url)
+          print(f'Generated Badge URL: {url}')
+          "@
+          
+          # Запускаем Python и передаем ему скрипт
+          .\python_portable\python.exe -c $pythonCode
 
       - name: Update Gist
         shell: powershell
@@ -65,10 +78,19 @@ jobs:
           GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
           GIST_ID: ${{ secrets.GIST_ID }}
         run: |
-          $url = Get-Content badge_url.txt
-          $body = @{
-            description = "Test Badge"
-            files = @{ "badge.txt" = @{ content = $url } }
-          } | ConvertTo-Json
+          # Читаем ссылку из файла
+          $url = Get-Content badge_url.txt -Raw
           
+          # Формируем JSON для отправки в API GitHub
+          $body = @{
+            files = @{
+              "badge.txt" = @{
+                content = $url.Trim()
+              }
+            }
+          } | ConvertTo-Json -Depth 5
+          
+          # Отправляем PATCH-запрос к Gist
           Invoke-RestMethod -Uri "https://api.github.com/gists/$env:GIST_ID" -Method Patch -Headers @{ Authorization = "token $env:GIST_TOKEN" } -Body $body -ContentType "application/json"
+          
+          Write-Host "Gist updated successfully!"
