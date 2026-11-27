@@ -14,13 +14,11 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      # Шаг setup-python мы УДАЛИЛИ, чтобы он не пытался ничего устанавливать.
-
       - name: Check Python version (Проверка)
-        run: python --version
+        run: py --version
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: py -m pip install -r requirements.txt
 
       - name: Run tests
-        run: pytest -v
+        run: py -m pytest -v
