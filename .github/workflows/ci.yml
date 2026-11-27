@@ -39,4 +39,4 @@ jobs:
       - name: Run tests
         shell: cmd
         run: |
-          python_portable\python.exe -m pytest -v
+          python_portable\python.exe -m pytest tests -v
