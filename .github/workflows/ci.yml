@@ -12,11 +12,12 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      # Используем полный путь к python
       - name: Check Python version
-        run: python --version
+        run: "C:\Users\derga\AppData\Local\Programs\Python\Python312\python.exe" --version
 
       - name: Install dependencies
-        run: python -m pip install -r requirements.txt
+        run: "C:\Users\derga\AppData\Local\Programs\Python\Python312\python.exe" -m pip install -r requirements.txt
 
       - name: Run tests
-        run: python -m pytest -v
+        run: "C:\Users\derga\AppData\Local\Programs\Python\Python312\python.exe" -m pytest -v
