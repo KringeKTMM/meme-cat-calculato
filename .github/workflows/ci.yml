@@ -12,13 +12,28 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Set up Python (через официальный action)
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
+      - name: Download and Extract Python (Портативный)
+        shell: powershell
+        run: |
+          $url = "https://www.python.org/ftp/python/3.12.2/python-3.12.2-embed-amd64.zip"
+          $zipPath = "python.zip"
+          $destPath = "python_portable"
           
+          Write-Host "Скачиваем портативный Python..."
+          Invoke-WebRequest -Uri $url -OutFile $zipPath
+          
+          Write-Host "Распаковываем..."
+          Expand-Archive -Path $zipPath -DestinationPath $destPath -Force
+          
+          Write-Host "Python готов к работе!"
+
       - name: Install dependencies
-        run: python -m pip install -r requirements.txt
+        shell: cmd
+        run: |
+          python_portable\python.exe -m pip install --upgrade pip
+          python_portable\python.exe -m pip install -r requirements.txt
 
       - name: Run tests
-        run: python -m pytest -v
+        shell: cmd
+        run: |
+          python_portable\python.exe -m pytest -v
