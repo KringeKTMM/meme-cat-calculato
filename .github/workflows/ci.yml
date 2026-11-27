@@ -15,16 +15,20 @@ jobs:
       - name: Download Python (NuGet package)
         shell: powershell
         run: |
-          # Скачиваем Python 3.12 в виде ZIP-архива (уже с pip внутри)
-          Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/python/3.12.2" -OutFile "python.zip"
+          # Используем curl.exe с флагом -L для правильного скачивания
+          curl.exe -L -o python.zip "https://www.nuget.org/api/v2/package/python/3.12.2"
           
-          # Переименовываем, чтобы Expand-Archive не ругался
+          # Проверяем размер файла (должен быть больше 0)
+          if ((Get-Item python.zip).length -eq 0) {
+              Write-Error "Файл python.zip пустой! Ошибка скачивания."
+              exit 1
+          }
+          
+          # Переименовываем и распаковываем
           Rename-Item -Path "python.zip" -NewName "python_nuget.zip"
-          
-          # Распаковываем
           Expand-Archive -Path "python_nuget.zip" -DestinationPath "python_portable" -Force
           
-          # Внутри архива папка tools, переносим её содержимое на уровень выше для удобства
+          # Переносим содержимое из папки tools
           Move-Item -Path "python_portable\tools\*" -Destination "python_portable" -Force
           
           # Проверяем
@@ -39,17 +43,15 @@ jobs:
 
       - name: Run tests and save report
         shell: cmd
-        # Добавляем генерацию JSON-отчета
         run: |
           python_portable\python.exe -m pytest tests -v --json-report --json-report-file=report.json
-        continue-on-error: true # Позволяем пайплайну идти дальше, даже если тесты упали
+        continue-on-error: true
 
       - name: Parse test results and generate badge
         shell: powershell
         run: |
           $pythonCode = @"
           import json
-          
           try:
               with open('report.json', 'r', encoding='utf-8') as f:
                   data = json.load(f)
@@ -67,12 +69,11 @@ jobs:
               f.write(url)
           print(f'Generated Badge URL: {url}')
           "@
-          
           .\python_portable\python.exe -c $pythonCode
 
       - name: Save Badge and Reports as Artifacts
         uses: actions/upload-artifact@v4
-        if: always() # Загружаем, даже если тесты упали
+        if: always()
         with:
           name: test-artifacts
           path: |
