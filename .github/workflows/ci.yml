@@ -16,20 +16,14 @@ jobs:
         shell: powershell
         run: |
           $url = "https://www.python.org/ftp/python/3.12.2/python-3.12.2-embed-amd64.zip"
-          $zipPath = "python.zip"
-          $destPath = "python_portable"
-          
-          Write-Host "Скачиваем портативный Python..."
-          Invoke-WebRequest -Uri $url -OutFile $zipPath
-          
-          Write-Host "Распаковываем..."
-          Expand-Archive -Path $zipPath -DestinationPath $destPath -Force
-          
-          Write-Host "Python готов к работе!"
+          Invoke-WebRequest -Uri $url -OutFile python.zip
+          Expand-Archive -Path python.zip -DestinationPath python_portable -Force
 
       - name: Install dependencies
         shell: cmd
         run: |
+          echo import site >> python_portable\python312._pth
+          python_portable\python.exe -m ensurepip
           python_portable\python.exe -m pip install --upgrade pip
           python_portable\python.exe -m pip install -r requirements.txt
 
