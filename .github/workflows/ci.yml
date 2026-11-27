@@ -14,11 +14,10 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-          check-latest: true
+      # Шаг setup-python мы УДАЛИЛИ, чтобы он не пытался ничего устанавливать.
+
+      - name: Check Python version (Проверка)
+        run: python --version
 
       - name: Install dependencies
         run: pip install -r requirements.txt
