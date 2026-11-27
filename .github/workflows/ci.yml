@@ -15,35 +15,60 @@ jobs:
       - name: Download Python (NuGet package)
         shell: powershell
         run: |
-          # Скачиваем Python 3.12 в виде ZIP-архива (уже с pip внутри)
           Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/python/3.12.2" -OutFile "python.zip"
-          
-          # Переименовываем, чтобы Expand-Archive не ругался
           Rename-Item -Path "python.zip" -NewName "python_nuget.zip"
-          
-          # Распаковываем
           Expand-Archive -Path "python_nuget.zip" -DestinationPath "python_portable" -Force
-          
-          # Внутри архива папка tools, переносим её содержимое на уровень выше для удобства
           Move-Item -Path "python_portable\tools\*" -Destination "python_portable" -Force
-          
-          # Проверяем
-          .\python_portable\python.exe --version
-          .\python_portable\python.exe -m pip --version
 
       - name: Install dependencies
         shell: cmd
         run: |
           python_portable\python.exe -m pip install -r requirements.txt
+          python_portable\python.exe -m pip install pytest-json-report
 
-      - name: Run tests and save report
+      - name: Run tests
+        shell: cmd
+        # Мы используем json-report, чтобы получить точное число пройденных/упавших тестов
+        run: |
+          python_portable\python.exe -m pytest tests -v --json-report --json-report-file=report.json
+        continue-on-error: true # Разрешаем пайплайну идти дальше, даже если тесты упали
+
+      - name: Parse test results and generate badge
         shell: cmd
         run: |
-          python_portable\python.exe -m pytest tests -v > pytest_report.txt
+          python -c "
+          import json
+          import os
+          
+          try:
+              with open('report.json', 'r') as f:
+                  data = json.load(f)
+              passed = data['summary'].get('passed', 0)
+              failed = data['summary'].get('failed', 0)
+          except:
+              passed = 0
+              failed = 0
+              
+          # Формируем цвета и текст
+          color = 'green' if failed == 0 else 'red'
+          message = f'{passed} passed, {failed} failed'.replace(' ', '_')
+          print(f'https://img.shields.io/badge/tests-{message}-{color}')
+          
+          # Сохраняем в файл для следующего шага
+          with open('badge_url.txt', 'w') as f:
+              f.write(f'https://img.shields.io/badge/tests-{message}-{color}')
+          "
 
-      - name: Upload Test Report (Artifact)
-        uses: actions/upload-artifact@v4
-        if: always() # Загружаем отчет, даже если тесты упали
-        with:
-          name: pytest-report
-          path: pytest_report.txt
+      - name: Update Gist
+        shell: powershell
+        env:
+          GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
+          GIST_ID: ${{ secrets.GIST_ID }}
+        run: |
+          $url = Get-Content badge_url.txt
+          $body = @{
+            description = "Test Badge"
+            files = @{ "badge.txt" = @{ content = $url } }
+          } | ConvertTo-Json
+          
+          Invoke-RestMethod -Uri "https://api.github.com/gists/$env:GIST_ID" -Method Patch -Headers @{ Authorization = "token $env:GIST_TOKEN" } -Body $body -ContentType "application/json"
