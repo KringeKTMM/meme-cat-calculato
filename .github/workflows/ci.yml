@@ -39,15 +39,14 @@ jobs:
 
       - name: Run tests and save report
         shell: cmd
-        # Добавляем генерацию JSON-отчета для парсинга бейджа
+        # Добавляем генерацию JSON-отчета
         run: |
           python_portable\python.exe -m pytest tests -v --json-report --json-report-file=report.json
-        continue-on-error: true # Позволяем пайплайну продолжиться, даже если тесты упадут
+        continue-on-error: true # Позволяем пайплайну идти дальше, даже если тесты упали
 
       - name: Parse test results and generate badge
         shell: powershell
         run: |
-          # Скрипт на Python для чтения JSON и создания ссылки на бейдж
           $pythonCode = @"
           import json
           
@@ -69,28 +68,13 @@ jobs:
           print(f'Generated Badge URL: {url}')
           "@
           
-          # Запускаем Python и передаем ему скрипт
           .\python_portable\python.exe -c $pythonCode
 
-      - name: Update Gist
-        shell: powershell
-        env:
-          GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
-          GIST_ID: ${{ secrets.GIST_ID }}
-        run: |
-          # Читаем ссылку из файла
-          $url = Get-Content badge_url.txt -Raw
-          
-          # Формируем JSON для отправки в API GitHub
-          $body = @{
-            files = @{
-              "badge.txt" = @{
-                content = $url.Trim()
-              }
-            }
-          } | ConvertTo-Json -Depth 5
-          
-          # Отправляем PATCH-запрос к Gist
-          Invoke-RestMethod -Uri "https://api.github.com/gists/$env:GIST_ID" -Method Patch -Headers @{ Authorization = "token $env:GIST_TOKEN" } -Body $body -ContentType "application/json"
-          
-          Write-Host "Gist updated successfully!"
+      - name: Save Badge and Reports as Artifacts
+        uses: actions/upload-artifact@v4
+        if: always() # Загружаем, даже если тесты упали
+        with:
+          name: test-artifacts
+          path: |
+            badge_url.txt
+            report.json
