@@ -1,4 +1,4 @@
-name: CI - Build and Test
+name: CI - Build, Test and Artifacts
 
 on:
   push:
@@ -36,7 +36,14 @@ jobs:
         run: |
           python_portable\python.exe -m pip install -r requirements.txt
 
-      - name: Run tests
+      - name: Run tests and save report
         shell: cmd
         run: |
-          python_portable\python.exe -m pytest tests -v
+          python_portable\python.exe -m pytest tests -v > pytest_report.txt
+
+      - name: Upload Test Report (Artifact)
+        uses: actions/upload-artifact@v4
+        if: always() # Загружаем отчет, даже если тесты упали
+        with:
+          name: pytest-report
+          path: pytest_report.txt
