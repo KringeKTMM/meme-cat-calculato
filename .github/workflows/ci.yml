@@ -1,3 +1,4 @@
+
 name: CI - Build, Test and Artifacts
 
 on:
@@ -9,58 +10,162 @@ jobs:
     runs-on: self-hosted
 
     steps:
+      # 1. Получение исходного кода
       - name: Checkout code
         uses: actions/checkout@v4
 
+      # 2. Загрузка Python из NuGet
       - name: Download Python (NuGet package)
         shell: powershell
         run: |
           curl.exe -L -o python.zip "https://www.nuget.org/api/v2/package/python/3.12.2"
-          if ((Get-Item python.zip).length -eq 0) { Write-Error "Empty zip"; exit 1 }
+
+          if ((Get-Item python.zip).Length -eq 0) {
+              Write-Error "Empty zip"
+              exit 1
+          }
+
           Rename-Item -Path "python.zip" -NewName "python_nuget.zip"
+
           Expand-Archive -Path "python_nuget.zip" -DestinationPath "python_portable" -Force
+
           Move-Item -Path "python_portable\tools\*" -Destination "python_portable" -Force
+
           .\python_portable\python.exe --version
 
+      # 3. Установка зависимостей
       - name: Install dependencies
         shell: cmd
         run: |
           python_portable\python.exe -m pip install -r requirements.txt
           python_portable\python.exe -m pip install pytest-json-report
 
+      # 4. Запуск тестов и сохранение JSON-отчёта
       - name: Run tests and save report
         shell: cmd
         run: |
           python_portable\python.exe -m pytest tests -v --json-report --json-report-file=report.json
         continue-on-error: true
 
+      # 5. Формирование URL бейджика для Gist
       - name: Parse test results and generate badge
         shell: powershell
         run: |
           $pythonCode = @"
           import json
+
           try:
               with open('report.json', 'r', encoding='utf-8') as f:
                   data = json.load(f)
-              passed = data['summary'].get('passed', 0)
-              failed = data['summary'].get('failed', 0)
+
+              summary = data.get('summary', {})
+              passed = summary.get('passed', 0)
+              failed = summary.get('failed', 0)
+
           except Exception:
               passed = 0
               failed = 0
+
           color = 'green' if failed == 0 else 'red'
           message = f'{passed}_passed_{failed}_failed'
+
           url = f'https://img.shields.io/badge/tests-{message}-{color}'
+
           with open('badge_url.txt', 'w', encoding='utf-8') as f:
               f.write(url)
           "@
+
           .\python_portable\python.exe -c $pythonCode
 
+      # 6. Публикация бейджиков в Actions Summary
+      - name: Publish test results to Actions Summary
+        if: always()
+        shell: powershell
+        run: |
+          if (Test-Path "report.json") {
+              try {
+                  $data = Get-Content "report.json" -Raw | ConvertFrom-Json
+                  $passed = [int]$data.summary.passed
+                  $failed = [int]$data.summary.failed
+                  $skipped = [int]$data.summary.skipped
+                  $total = [int]$data.summary.total
+              }
+              catch {
+                  $passed = 0
+                  $failed = 0
+                  $skipped = 0
+                  $total = 0
+              }
+          }
+          else {
+              $passed = 0
+              $failed = 0
+              $skipped = 0
+              $total = 0
+          }
+
+          $status = if ($failed -eq 0) { "SUCCESS" } else { "FAILED" }
+          $statusColor = if ($failed -eq 0) { "brightgreen" } else { "red" }
+
+          $summary = @"
+          # 🧪 Test Results
+
+          ![Status](https://img.shields.io/badge/STATUS-$status-$statusColor)
+          ![Total](https://img.shields.io/badge/TOTAL-$total-blue)
+          ![Passed](https://img.shields.io/badge/PASSED-$passed-brightgreen)
+          ![Failed](https://img.shields.io/badge/FAILED-$failed-red)
+          ![Skipped](https://img.shields.io/badge/SKIPPED-$skipped-yellow)
+
+          ## 📊 Test statistics
+
+          | Metric | Result |
+          |:---|---:|
+          | Total tests | $total |
+          | Passed | $passed |
+          | Failed | $failed |
+          | Skipped | $skipped |
+
+          "@
+
+          $utf8 = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::AppendAllText(
+              $env:GITHUB_STEP_SUMMARY,
+              $summary,
+              $utf8
+          )
+
+      # 7. Обновление GitHub Gist
       - name: Update Gist
         shell: powershell
         env:
           GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
           GIST_ID: ${{ secrets.GIST_ID }}
         run: |
+          if ([string]::IsNullOrWhiteSpace($env:GIST_TOKEN) -or
+              [string]::IsNullOrWhiteSpace($env:GIST_ID)) {
+              Write-Error "GIST_TOKEN or GIST_ID is not configured"
+              exit 1
+          }
+
           $url = Get-Content badge_url.txt -Raw
-          $body = @{ files = @{ "badge.txt" = @{ content = $url.Trim() } } } | ConvertTo-Json -Depth 5
-          Invoke-RestMethod -Uri "https://api.github.com/gists/$env:GIST_ID" -Method Patch -Headers @{ Authorization = "token $env:GIST_TOKEN" } -Body $body -ContentType "application/json"
+
+          $body = @{
+              files = @{
+                  "badge.txt" = @{
+                      content = $url.Trim()
+                  }
+              }
+          } | ConvertTo-Json -Depth 5
+
+          Invoke-RestMethod `
+              -Uri "https://api.github.com/gists/$env:GIST_ID" `
+              -Method Patch `
+              -Headers @{
+                  Authorization = "Bearer $env:GIST_TOKEN"
+                  Accept = "application/vnd.github+json"
+                  "X-GitHub-Api-Version" = "2022-11-28"
+              } `
+              -Body $body `
+              -ContentType "application/json"
+
+          Write-Host "Gist successfully updated!"
