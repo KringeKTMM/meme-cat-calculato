@@ -15,25 +15,12 @@ jobs:
       - name: Download Python (NuGet package)
         shell: powershell
         run: |
-          # Используем curl.exe с флагом -L для правильного скачивания
           curl.exe -L -o python.zip "https://www.nuget.org/api/v2/package/python/3.12.2"
-          
-          # Проверяем размер файла (должен быть больше 0)
-          if ((Get-Item python.zip).length -eq 0) {
-              Write-Error "Файл python.zip пустой! Ошибка скачивания."
-              exit 1
-          }
-          
-          # Переименовываем и распаковываем
+          if ((Get-Item python.zip).length -eq 0) { Write-Error "Empty zip"; exit 1 }
           Rename-Item -Path "python.zip" -NewName "python_nuget.zip"
           Expand-Archive -Path "python_nuget.zip" -DestinationPath "python_portable" -Force
-          
-          # Переносим содержимое из папки tools
           Move-Item -Path "python_portable\tools\*" -Destination "python_portable" -Force
-          
-          # Проверяем
           .\python_portable\python.exe --version
-          .\python_portable\python.exe -m pip --version
 
       - name: Install dependencies
         shell: cmd
@@ -60,22 +47,20 @@ jobs:
           except Exception:
               passed = 0
               failed = 0
-              
           color = 'green' if failed == 0 else 'red'
           message = f'{passed}_passed_{failed}_failed'
           url = f'https://img.shields.io/badge/tests-{message}-{color}'
-          
           with open('badge_url.txt', 'w', encoding='utf-8') as f:
               f.write(url)
-          print(f'Generated Badge URL: {url}')
           "@
           .\python_portable\python.exe -c $pythonCode
 
-      - name: Save Badge and Reports as Artifacts
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: test-artifacts
-          path: |
-            badge_url.txt
-            report.json
+      - name: Update Gist
+        shell: powershell
+        env:
+          GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
+          GIST_ID: ${{ secrets.GIST_ID }}
+        run: |
+          $url = Get-Content badge_url.txt -Raw
+          $body = @{ files = @{ "badge.txt" = @{ content = $url.Trim() } } } | ConvertTo-Json -Depth 5
+          Invoke-RestMethod -Uri "https://api.github.com/gists/$env:GIST_ID" -Method Patch -Headers @{ Authorization = "token $env:GIST_TOKEN" } -Body $body -ContentType "application/json"
